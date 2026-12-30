@@ -9,6 +9,20 @@ export interface AppConfig {
     corsOrigins: string[];
     databasePath: string;
     runMigrationsOnStart: boolean;
+    jwtSecret: string;
+    jwtIssuer: string;
+    jwtAudience: string;
+    accessTokenTtlSeconds: number;
+    refreshTokenTtlDays: number;
+    refreshTokenRememberDays: number;
+    refreshCookieName: string;
+    authRateLimitWindowMs: number;
+    authRateLimitMaxAttempts: number;
+    superAdminEmail?: string;
+    superAdminPhone?: string;
+    superAdminName: string;
+    superAdminPassword?: string;
+    platformTenantName: string;
 }
 declare const BACKEND_ROOT: string;
 export declare function loadConfig(env?: NodeJS.ProcessEnv): AppConfig;

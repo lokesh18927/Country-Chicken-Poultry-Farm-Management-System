@@ -18,6 +18,7 @@ export type ScreenId =
   | 'inventory'
   | 'eggs'
   | 'sales'
+  | 'manure_sales'
   | 'contacts'
   | 'finance'
   | 'reports'
@@ -213,6 +214,7 @@ export interface SaleInvoice {
   batchId?: string;
   batchCode?: string;
   birdSaleMethod?: 'count' | 'weight';
+  birdSexCategory?: 'mixed' | 'female' | 'male' | 'chick';
   weightKg?: number;
   quantity: number;
   unitLabel: string;

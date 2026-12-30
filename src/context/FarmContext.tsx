@@ -179,10 +179,13 @@ interface FarmContextValue {
     idempotencyKey: string;
     saleType: 'eggs' | 'birds';
     date: string;
-    customerId: string;
+    customerId?: string;
+    customerName?: string;
+    customerPhone?: string;
     eggGrade?: EggGrade;
     batchId?: string;
     birdSaleMethod?: 'count' | 'weight';
+    birdSexCategory?: 'mixed' | 'female' | 'male' | 'chick';
     weightKg?: number;
     quantity: number;
     rate: number;
@@ -1299,8 +1302,37 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    const customer = state.contacts.find((c) => c.id === input.customerId);
-    if (!customer) return { ok: false, message: 'Please select a valid customer.' };
+    let createdCustomer: CustomerSupplier | null = null;
+    let customer = input.customerId
+      ? state.contacts.find((c) => c.id === input.customerId)
+      : undefined;
+
+    if (!customer && input.customerName?.trim()) {
+      const cleanName = input.customerName.trim();
+      customer = state.contacts.find(
+        (c) =>
+          c.farmId === activeFarm.id &&
+          c.kind === 'customer' &&
+          c.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (!customer) {
+        createdCustomer = {
+          id: generateId('cnt'),
+          tenantId: state.activeTenantId,
+          farmId: activeFarm.id,
+          kind: 'customer',
+          name: cleanName,
+          phone: input.customerPhone?.trim() || 'Walk-in',
+          gstOrNote: 'Added from sale invoice',
+          status: 'active',
+        };
+        customer = createdCustomer;
+      }
+    }
+
+    if (!customer) {
+      return { ok: false, message: 'Please select a customer or enter a customer name.' };
+    }
     if (!Number.isFinite(input.quantity) || input.quantity <= 0 || input.rate < 0) {
       return { ok: false, message: 'Quantity must be positive and rate cannot be negative.' };
     }
@@ -1354,6 +1386,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
       batchId: input.batchId,
       batchCode: batchObj?.batchCode,
       birdSaleMethod: input.birdSaleMethod,
+      birdSexCategory: input.saleType === 'birds' ? input.birdSexCategory ?? 'mixed' : undefined,
       weightKg: input.weightKg,
       quantity: input.quantity,
       unitLabel:
@@ -1376,6 +1409,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setState((prev) => ({
       ...prev,
       invoiceSeq: prev.invoiceSeq + 1,
+      contacts: createdCustomer ? [createdCustomer, ...prev.contacts] : prev.contacts,
       sales: [newInvoice, ...prev.sales],
       birdTransactions:
         input.saleType === 'birds' && input.batchId
@@ -1389,6 +1423,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 quantity: input.quantity,
                 signedDelta: -input.quantity,
                 date: input.date,
+                sexCategory: input.birdSexCategory ?? 'mixed',
                 sourceOrDestination: `Invoice ${invoiceNumber}`,
                 reason: `Live bird sale to ${customer.name}`,
                 actorName: activeUser.name,

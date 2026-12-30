@@ -21,8 +21,8 @@ export function createApp(deps) {
     app.use(express.json({ limit: '1mb' }));
     // Root health endpoint for liveness/readiness checks
     app.use(createHealthRouter(deps.config, dbClient));
-    // Versioned API router (future business modules mount here)
-    app.use(deps.config.apiPrefix, createApiRouter({ config: deps.config, dbClient }));
+    // Versioned API router
+    app.use(deps.config.apiPrefix, createApiRouter({ config: deps.config, dbClient, logger }));
     // Centralized 404 & error handling
     app.use(notFoundHandler);
     app.use(globalErrorHandler(logger));

@@ -47,4 +47,20 @@ describe('loadConfig', () => {
       /Invalid DATABASE_RUN_MIGRATIONS_ON_START/
     );
   });
+
+  it('enforces strong JWT_SECRET in production', () => {
+    assert.throws(
+      () => loadConfig({ NODE_ENV: 'production' }),
+      /Missing required JWT_SECRET/
+    );
+    assert.throws(
+      () => loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'too-short' }),
+      /at least 32 characters/
+    );
+    const prod = loadConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: '0123456789abcdef0123456789abcdef',
+    });
+    assert.equal(prod.jwtSecret.length, 32);
+  });
 });

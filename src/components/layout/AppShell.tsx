@@ -10,13 +10,17 @@ import {
   HeartPulse,
   IndianRupee,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Menu,
   Package,
   Shield,
   ShoppingBag,
+  Sprout,
   Users,
   X,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useFarm } from '../../context/FarmContext';
 import { ROLE_LABELS } from '../../i18n/translations';
 import { ScreenId } from '../../types/poultry';
@@ -24,6 +28,7 @@ import { ScreenId } from '../../types/poultry';
 interface AppShellProps {
   children: React.ReactNode;
   onOpenOnboarding: () => void;
+  onOpenLogin?: () => void;
 }
 
 interface NavGroup {
@@ -31,7 +36,25 @@ interface NavGroup {
   items: { id: ScreenId; label: string; icon: React.ComponentType<{ className?: string }> }[];
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }) => {
+export const AppShell: React.FC<AppShellProps> = ({
+  children,
+  onOpenOnboarding,
+  onOpenLogin,
+}) => {
+  const {
+    isAuthenticated,
+    user: authUser,
+    activeTenant: authTenant,
+    activeRole: authRole,
+    memberships,
+    farms: authFarms,
+    activeFarmId,
+    setActiveFarmId,
+    switchTenant,
+    logout,
+    syncLocale,
+    hasPermission,
+  } = useAuth();
   const {
     state,
     lang,
@@ -52,6 +75,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
   const unreadAlerts = state.notifications.filter(
     (n) => n.farmId === activeFarm.id && !n.dismissed && !n.read
   ).length;
+
+  const canAccessScreen = (screen: ScreenId): boolean => {
+    if (!isAuthenticated) return canAccess(screen);
+    if (screen === 'manure_sales') {
+      return hasPermission('manure_sales') || hasPermission('sales');
+    }
+    return hasPermission(screen);
+  };
+
+  const currentRoleLabel = isAuthenticated
+    ? authRole
+      ? ROLE_LABELS[authRole][lang]
+      : 'Onboarding Pending'
+    : ROLE_LABELS[activeUser.role][lang];
 
   const navGroups: NavGroup[] = [
     {
@@ -78,6 +115,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
       label: t.navGroups.commercial,
       items: [
         { id: 'sales', label: t.nav.sales, icon: ShoppingBag },
+        { id: 'manure_sales', label: t.nav.manure_sales, icon: Sprout },
         { id: 'contacts', label: t.nav.contacts, icon: ClipboardList },
       ],
     },
@@ -123,7 +161,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {navGroups.map((group) => {
-          const visibleItems = group.items.filter((item) => canAccess(item.id));
+          const visibleItems = group.items.filter((item) => canAccessScreen(item.id));
           if (visibleItems.length === 0) return null;
           return (
             <div key={group.label}>
@@ -168,28 +206,86 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
       </nav>
 
       <div className="p-3 border-t border-slate-200 space-y-2 bg-slate-50/70">
-        <div>
-          <label
-            htmlFor="role-switcher"
-            className="block text-[11px] font-medium text-slate-500 mb-1"
-          >
-            {t.common.roleView}
-          </label>
-          <select
-            id="role-switcher"
-            value={activeUser.id}
-            onChange={(e) => switchUser(e.target.value)}
-            className="w-full px-2.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-          >
-            {state.users
-              .filter((u) => u.status === 'active')
-              .map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({ROLE_LABELS[u.role][lang]})
-                </option>
-              ))}
-          </select>
-        </div>
+        {isAuthenticated ? (
+          <div className="space-y-2">
+            {memberships.length > 1 && (
+              <div>
+                <label
+                  htmlFor="org-switcher"
+                  className="block text-[11px] font-medium text-slate-500 mb-1"
+                >
+                  Organization
+                </label>
+                <select
+                  id="org-switcher"
+                  value={authTenant?.id ?? ''}
+                  onChange={(e) => void switchTenant(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {memberships.map((m) => (
+                    <option key={m.tenantId} value={m.tenantId}>
+                      {m.tenantName} ({ROLE_LABELS[m.role][lang]})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {authRole !== 'super_admin' && authFarms.length > 0 && (
+              <div>
+                <label
+                  htmlFor="auth-farm-switcher"
+                  className="block text-[11px] font-medium text-slate-500 mb-1"
+                >
+                  {t.common.farm}
+                </label>
+                <select
+                  id="auth-farm-switcher"
+                  value={activeFarmId ?? ''}
+                  onChange={(e) => setActiveFarmId(e.target.value)}
+                  className="w-full px-2.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {authFarms.map((farm) => (
+                    <option key={farm.id} value={farm.id}>
+                      {farm.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div>
+            <label
+              htmlFor="role-switcher"
+              className="block text-[11px] font-medium text-slate-500 mb-1"
+            >
+              {t.common.roleView}
+            </label>
+            <select
+              id="role-switcher"
+              value={activeUser.id}
+              onChange={(e) => switchUser(e.target.value)}
+              className="w-full px-2.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {state.users
+                .filter((u) => u.status === 'active')
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({ROLE_LABELS[u.role][lang]})
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+        {isAuthenticated && authUser && (
+          <div className="px-2.5 py-2 bg-emerald-50 border border-emerald-200 rounded-lg text-xs">
+            <div className="font-semibold text-emerald-900 truncate">{authUser.name}</div>
+            <div className="text-[11px] text-emerald-700 truncate">
+              {authTenant?.name ?? 'Onboarding Pending'}
+              {authRole ? ` · ${ROLE_LABELS[authRole][lang]}` : ''}
+            </div>
+          </div>
+        )}
         <button
           type="button"
           onClick={onOpenOnboarding}
@@ -198,6 +294,29 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
           <Activity className="w-3.5 h-3.5 text-emerald-700" />
           <span className="truncate">{t.common.onboardingWizard}</span>
         </button>
+        {isAuthenticated ? (
+          <button
+            type="button"
+            onClick={() => {
+              void logout().then(() => onOpenLogin?.());
+            }}
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg transition-colors min-h-[38px]"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="truncate">{lang === 'mr' ? 'लॉगआउट करा' : 'Sign Out'}</span>
+          </button>
+        ) : (
+          onOpenLogin && (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-white border border-emerald-200 hover:bg-emerald-50 rounded-lg transition-colors min-h-[38px]"
+            >
+              <LogIn className="w-3.5 h-3.5 text-emerald-700" />
+              <span className="truncate">{lang === 'mr' ? 'लॉगिन करा' : 'Sign In'}</span>
+            </button>
+          )
+        )}
       </div>
     </div>
   );
@@ -239,7 +358,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="text-slate-500 truncate hidden sm:inline max-w-[200px]">
-                {activeUser.role === 'super_admin' ? 'Platform Control Plane' : activeFarm.name}
+                {isAuthenticated
+                  ? authRole === 'super_admin'
+                    ? 'Platform Control Plane'
+                    : authTenant?.name ?? activeFarm.name
+                  : activeUser.role === 'super_admin'
+                  ? 'Platform Control Plane'
+                  : activeFarm.name}
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
@@ -252,14 +377,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
 
           {/* Right: Farm selector, Language Toggle, Alerts */}
           <div className="flex items-center gap-2.5 shrink-0">
-            {activeUser.role !== 'super_admin' && tenantFarms.length > 0 && (
+            {(isAuthenticated
+              ? authRole !== 'super_admin' && authFarms.length > 0
+              : activeUser.role !== 'super_admin' && tenantFarms.length > 0) && (
               <select
                 aria-label="Select active farm"
-                value={activeFarm.id}
-                onChange={(e) => switchFarm(e.target.value)}
+                value={isAuthenticated ? activeFarmId ?? '' : activeFarm.id}
+                onChange={(e) =>
+                  isAuthenticated
+                    ? setActiveFarmId(e.target.value)
+                    : switchFarm(e.target.value)
+                }
                 className="hidden md:block max-w-[220px] px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
-                {tenantFarms.map((f) => (
+                {(isAuthenticated ? authFarms : tenantFarms).map((f) => (
                   <option key={f.id} value={f.id}>
                     {f.name}
                   </option>
@@ -275,7 +406,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
             >
               <button
                 type="button"
-                onClick={() => setLang('en')}
+                onClick={() => {
+                  setLang('en');
+                  void syncLocale('en');
+                }}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   lang === 'en'
                     ? 'bg-white text-slate-900 shadow-xs'
@@ -286,7 +420,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
               </button>
               <button
                 type="button"
-                onClick={() => setLang('mr')}
+                onClick={() => {
+                  setLang('mr');
+                  void syncLocale('mr');
+                }}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   lang === 'mr'
                     ? 'bg-white text-slate-900 shadow-xs'
@@ -297,7 +434,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
               </button>
             </div>
 
-            {canAccess('notifications_audit') && (
+            {canAccessScreen('notifications_audit') && (
               <button
                 type="button"
                 onClick={() => setActiveScreen('notifications_audit')}
@@ -316,7 +453,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
         </header>
 
         <main className="flex-1 p-4 lg:p-8 max-w-[1360px] w-full mx-auto">
-          {canAccess(activeScreen) ? (
+          {canAccessScreen(activeScreen) ? (
             children
           ) : (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center max-w-lg mx-auto mt-12">
@@ -324,7 +461,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onOpenOnboarding }
               <h2 className="text-base font-semibold text-slate-900">{t.common.restrictedTitle}</h2>
               <p className="text-sm text-slate-600 mt-1.5">{t.common.restrictedMsg}</p>
               <p className="text-xs text-slate-500 mt-3">
-                {ROLE_LABELS[activeUser.role][lang]} · {activeUser.name}
+                {currentRoleLabel} · {isAuthenticated ? authUser?.name : activeUser.name}
               </p>
             </div>
           )}

@@ -12,6 +12,11 @@ export declare class AppError extends Error {
     });
 }
 export declare function createNotFoundError(message: string, details?: unknown): AppError;
-export declare function createBadRequestError(message: string, details?: unknown): AppError;
+export declare function createBadRequestError(message: string, code?: string, details?: unknown): AppError;
+export declare function createValidationError(message: string, fieldErrors: Record<string, string>): AppError;
+export declare function createUnauthorizedError(message: string, code?: string, details?: unknown): AppError;
+export declare function createForbiddenError(message: string, code?: string, details?: unknown): AppError;
+export declare function createConflictError(message: string, code?: string, details?: unknown): AppError;
+export declare function createTooManyRequestsError(message: string, details?: unknown): AppError;
 export declare function createServiceUnavailableError(message: string, details?: unknown): AppError;
 export declare function isAppError(error: unknown): error is AppError;

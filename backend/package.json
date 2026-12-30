@@ -10,10 +10,10 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(fs => { fs.mkdirSync('dist/database/migrations', { recursive: true }); fs.cpSync('src/database/migrations', 'dist/database/migrations', { recursive: true }); })\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test tests/foundation/*.test.ts",
-    "test:watch": "node --import tsx --test --watch tests/foundation/*.test.ts",
+    "test": "node --import tsx --test tests/foundation/*.test.ts tests/modules/*.test.ts",
+    "test:watch": "node --import tsx --test --watch tests/foundation/*.test.ts tests/modules/*.test.ts",
     "db:migrate": "tsx src/database/migrate.ts",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\""
   },

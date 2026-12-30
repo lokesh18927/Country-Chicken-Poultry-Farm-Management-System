@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+
+# Build outputs
+dist/
+backend/dist/
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+backend/.env.local
+
+# Local SQLite database files (keep local data out of Git)
+backend/data/*.sqlite
+backend/data/*.sqlite-wal
+backend/data/*.sqlite-shm
+
+# OS / miscellaneous local files
+Videos/
+desktop.ini
+Thumbs.db
+.DS_Store
+*.log

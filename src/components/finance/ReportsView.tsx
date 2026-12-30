@@ -1,20 +1,28 @@
-import React, { useMemo, useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Download, Printer, RefreshCw } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useFarm } from '../../context/FarmContext';
-import { InventoryCategory } from '../../types/poultry';
-import { exportToCSV, formatDateIN, formatINR, formatNumberIN, todayISO } from '../../utils/formatters';
+import { ApiError } from '../../services/apiClient';
+import { ReportSummaryDto, operationsApi } from '../../services/operationsApi';
+import { exportToCSV, formatINR, formatNumberIN, todayISO } from '../../utils/formatters';
 
 export const ReportsView: React.FC = () => {
-  const { state, lang, t, activeFarm, getItemBalance } = useFarm();
+  const { state, t, activeFarm, getItemBalance } = useFarm();
+  const { isAuthenticated, farms, activeFarmId } = useAuth();
+  const isLive = isAuthenticated;
+  const liveFarmId = activeFarmId ?? farms[0]?.id ?? '';
 
-  const [periodMode, setPeriodMode] = useState<'daily' | 'monthly' | 'yearly'>('monthly');
   const today = todayISO();
+  const [periodMode, setPeriodMode] = useState<'daily' | 'monthly' | 'yearly'>('monthly');
   const [fromDate, setFromDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
     return d.toISOString().slice(0, 10);
   });
   const [toDate, setToDate] = useState(today);
+  const [liveReport, setLiveReport] = useState<ReportSummaryDto | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const applyPreset = (mode: 'daily' | 'monthly' | 'yearly') => {
     setPeriodMode(mode);
@@ -35,361 +43,210 @@ export const ReportsView: React.FC = () => {
     }
   };
 
-  const farmId = activeFarm.id;
-  const inRange = (dt: string) => dt >= fromDate && dt <= toDate;
+  const loadReport = useCallback(async () => {
+    if (!isLive || !liveFarmId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await operationsApi.getReportSummary(liveFarmId, fromDate, toDate);
+      setLiveReport(res);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Failed to load report.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isLive, liveFarmId, fromDate, toDate]);
 
-  const report = useMemo(() => {
-    const salesInRange = state.sales.filter(
-      (s) => s.farmId === farmId && s.invoiceStatus === 'confirmed' && inRange(s.date)
-    );
-    const eggSalesRev = salesInRange
-      .filter((s) => s.saleType === 'eggs')
-      .reduce((sum, s) => sum + s.totalAmount, 0);
-    const birdSalesRev = salesInRange
-      .filter((s) => s.saleType === 'birds')
-      .reduce((sum, s) => sum + s.totalAmount, 0);
+  useEffect(() => {
+    if (isLive) void loadReport();
+  }, [isLive, loadReport]);
 
-    const finInRange = state.financialEntries.filter(
-      (f) => f.farmId === farmId && inRange(f.date)
-    );
-    const otherIncome = finInRange.reduce((sum, f) => {
-      if (f.kind === 'income') return sum + f.amount;
-      if (f.kind === 'reversal') {
-        const orig = state.financialEntries.find((o) => o.id === f.reversedEntryId);
-        return orig?.kind === 'income' ? sum + f.amount : sum;
-      }
-      return sum;
-    }, 0);
-    const expenses = finInRange.reduce((sum, f) => {
-      if (f.kind === 'expense') return sum + f.amount;
-      if (f.kind === 'reversal') {
-        const orig = state.financialEntries.find((o) => o.id === f.reversedEntryId);
-        return orig?.kind === 'expense' ? sum + f.amount : sum;
-      }
-      return sum;
-    }, 0);
-
-    const totalIncome = eggSalesRev + birdSalesRev + otherIncome;
-    const operatingResult = totalIncome - expenses;
-
-    // Egg reconciliation for period
-    const openingEggs =
-      state.eggCollections
-        .filter((e) => e.farmId === farmId && e.date < fromDate)
-        .reduce((s, e) => s + e.quantity, 0) -
-      state.sales
-        .filter(
-          (s) =>
-            s.farmId === farmId &&
-            s.saleType === 'eggs' &&
-            s.invoiceStatus === 'confirmed' &&
-            s.date < fromDate
-        )
-        .reduce((s, x) => s + x.quantity, 0) -
-      state.eggAdjustments
-        .filter((a) => a.farmId === farmId && a.date < fromDate)
-        .reduce((s, a) => s + a.quantity, 0);
-
-    const collectedEggs = state.eggCollections
-      .filter((e) => e.farmId === farmId && inRange(e.date))
-      .reduce((s, e) => s + e.quantity, 0);
-    const soldEggs = salesInRange
-      .filter((s) => s.saleType === 'eggs')
-      .reduce((s, x) => s + x.quantity, 0);
-    const adjustedEggs = state.eggAdjustments
-      .filter((a) => a.farmId === farmId && inRange(a.date))
-      .reduce((s, a) => s + a.quantity, 0);
-    const closingEggs = openingEggs + collectedEggs - soldEggs - adjustedEggs;
-
-    // Flock movements in period
-    const birdTx = state.birdTransactions.filter((b) => b.farmId === farmId && inRange(b.date));
-    const birdsPlaced = birdTx
-      .filter((b) => b.type === 'placement' || b.type === 'purchase')
-      .reduce((s, x) => s + x.quantity, 0);
-    const birdsMortality = birdTx
-      .filter((b) => b.type === 'mortality')
-      .reduce((s, x) => s + x.quantity, 0);
-    const birdsSold = birdTx
-      .filter((b) => b.type === 'sale')
-      .reduce((s, x) => s + x.quantity, 0);
-
+  const demoSummary = (() => {
+    const farmId = activeFarm.id;
+    const inRange = (dt: string) => dt >= fromDate && dt <= toDate;
+    const sales = state.sales.filter((s) => s.farmId === farmId && s.invoiceStatus === 'confirmed' && inRange(s.date));
+    const eggSalesAmount = sales.filter((s) => s.saleType === 'eggs').reduce((a, b) => a + b.totalAmount, 0);
+    const birdSalesAmount = sales.filter((s) => s.saleType === 'birds').reduce((a, b) => a + b.totalAmount, 0);
+    const fin = state.financialEntries.filter((f) => f.farmId === farmId && inRange(f.date));
+    const expense = fin.filter((f) => f.kind === 'expense' && !f.isReversed).reduce((a, b) => a + b.amount, 0);
+    const otherIncome = fin.filter((f) => f.kind === 'income' && !f.isReversed).reduce((a, b) => a + b.amount, 0);
+    const income = eggSalesAmount + birdSalesAmount + otherIncome;
+    const collected = state.eggCollections.filter((e) => e.farmId === farmId && inRange(e.date)).reduce((a, b) => a + b.quantity, 0);
+    const sold = sales.filter((s) => s.saleType === 'eggs').reduce((a, b) => a + b.quantity, 0);
+    const adjusted = state.eggAdjustments.filter((a) => a.farmId === farmId && inRange(a.date)).reduce((s, x) => s + x.quantity, 0);
+    const totalValue = state.inventoryItems
+      .filter((i) => i.farmId === farmId)
+      .reduce((s, i) => s + Math.max(0, getItemBalance(i.id)) * i.unitCost, 0);
     return {
-      eggSalesRev,
-      birdSalesRev,
-      otherIncome,
-      totalIncome,
-      expenses,
-      operatingResult,
-      openingEggs,
-      collectedEggs,
-      soldEggs,
-      adjustedEggs,
-      closingEggs,
-      birdsPlaced,
-      birdsMortality,
-      birdsSold,
-      txCount: salesInRange.length + finInRange.length + birdTx.length,
+      finance: { income, expense, operatingResult: income - expense },
+      sales: { invoiceCount: sales.length, eggSalesAmount, birdSalesAmount },
+      eggs: { opening: 0, collected, sold, adjusted, closing: Math.max(0, collected - sold - adjusted) },
+      inventory: { totalValue },
     };
-  }, [state, farmId, fromDate, toDate]);
+  })();
 
-  const categories: InventoryCategory[] = ['feed', 'hydroponic', 'vegetables', 'medicine'];
-  const invValuation = categories.map((cat) => {
-    const items = state.inventoryItems.filter((i) => i.farmId === farmId && i.category === cat);
-    const value = items.reduce((s, i) => s + Math.max(0, getItemBalance(i.id)) * i.unitCost, 0);
-    return { cat, count: items.length, value };
-  });
+  const report = isLive && liveReport ? liveReport : demoSummary;
 
-  const handleExportCSV = () => {
+  const handleExport = () => {
     exportToCSV(
-      `DeshiFlock_Report_${activeFarm.district}_${fromDate}_to_${toDate}.csv`,
-      ['Section', 'Metric', 'Value', 'Unit / Notes'],
+      `deshiflock-report-${fromDate}-to-${toDate}.csv`,
+      ['Metric', 'Value'],
       [
-        ['Scope', 'Farm', activeFarm.name, activeFarm.timezone],
-        ['Scope', 'Period', `${fromDate} to ${toDate}`, periodMode],
-        ['Financial', 'Egg Sales Revenue', report.eggSalesRev, 'INR'],
-        ['Financial', 'Live Bird Sales Revenue', report.birdSalesRev, 'INR'],
-        ['Financial', 'Other Farm Income', report.otherIncome, 'INR'],
-        ['Financial', 'Total Operating Income', report.totalIncome, 'INR'],
-        ['Financial', 'Total Operating Expenses', report.expenses, 'INR'],
-        ['Financial', 'Net Operating Result', report.operatingResult, 'INR'],
-        ['Eggs', 'Opening Balance', report.openingEggs, 'eggs'],
-        ['Eggs', 'Collected in Period', report.collectedEggs, 'eggs'],
-        ['Eggs', 'Sold in Period', report.soldEggs, 'eggs'],
-        ['Eggs', 'Breakage / Adjustments', report.adjustedEggs, 'eggs'],
-        ['Eggs', 'Closing Balance', report.closingEggs, 'eggs'],
-        ['Flock', 'Birds Placed / Added', report.birdsPlaced, 'birds'],
-        ['Flock', 'Mortality', report.birdsMortality, 'birds'],
-        ['Flock', 'Birds Sold', report.birdsSold, 'birds'],
-        ...invValuation.map((v) => ['Inventory', v.cat, v.value, 'INR valuation']),
+        ['Period From', fromDate],
+        ['Period To', toDate],
+        ['Total Income (INR)', report.finance.income],
+        ['Total Expense (INR)', report.finance.expense],
+        ['Operating Result (INR)', report.finance.operatingResult],
+        ['Eggs Collected', report.eggs.collected],
+        ['Eggs Sold', report.eggs.sold],
+        ['Eggs Adjusted', report.eggs.adjusted],
+        ['Inventory Value (INR)', report.inventory.totalValue],
       ]
     );
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+    <div className="space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">{t.reports.title}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-slate-900">{t.nav.reports}</h2>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                isLive ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {isLive ? 'Live API' : 'Demo Mode'}
+            </span>
+          </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeFarm.name} · {activeFarm.timezone}
+            Reconciled operational & financial summary ({fromDate} to {toDate})
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center p-1 bg-slate-100 border border-slate-200 rounded-lg">
-            {(
-              [
-                { id: 'daily', label: t.reports.periodDaily },
-                { id: 'monthly', label: t.reports.periodMonthly },
-                { id: 'yearly', label: t.reports.periodYearly },
-              ] as const
-            ).map((p) => (
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          <div className="flex p-1 bg-slate-100 border border-slate-200 rounded-lg">
+            {(['daily', 'monthly', 'yearly'] as const).map((m) => (
               <button
-                key={p.id}
+                key={m}
                 type="button"
-                onClick={() => applyPreset(p.id)}
-                className={`px-3 py-1 text-xs font-medium rounded-md ${
-                  periodMode === p.id
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                onClick={() => applyPreset(m)}
+                className={`px-3 py-1 text-xs font-medium rounded-md capitalize ${
+                  periodMode === m ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                 }`}
               >
-                {p.label}
+                {m}
               </button>
             ))}
           </div>
-
-          <input
-            type="date"
-            aria-label={t.reports.fromDate}
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg font-mono"
-          />
-          <span className="text-xs text-slate-400">→</span>
-          <input
-            type="date"
-            aria-label={t.reports.toDate}
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg font-mono"
-          />
-
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg min-h-[38px]"
-          >
+          <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
+          <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
+          {isLive && (
+            <button type="button" onClick={() => void loadReport()} className="p-2 bg-white border border-slate-200 rounded-lg" aria-label="Refresh report">
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          <button type="button" onClick={handleExport} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-50">
             <Download className="w-3.5 h-3.5" />
-            <span>{t.common.exportCsv}</span>
+            CSV
           </button>
-
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg min-h-[38px]"
-          >
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-lg">
             <Printer className="w-3.5 h-3.5" />
-            <span>{t.common.print}</span>
+            Print
           </button>
         </div>
       </div>
 
-      {/* Report Scope Metadata */}
-      <div className="bg-white border border-slate-200 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <span>
-          <strong className="text-slate-900">{activeFarm.name}</strong> ·{' '}
-          {formatDateIN(fromDate, lang)} – {formatDateIN(toDate, lang)}
-        </span>
-        <span className="font-mono text-slate-500">
-          Timezone: {activeFarm.timezone} · Currency: {activeFarm.currency}
-        </span>
-      </div>
-
-      {report.txCount === 0 && report.collectedEggs === 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 text-center text-xs text-slate-500">
-          No operational or financial activity recorded in this selected date range. Zero totals are
-          displayed below.
+      {isLive && error && (
+        <div role="alert" className="px-4 py-3 text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl">
+          {error}
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Financial Summary */}
-        <div className="bg-white border border-slate-200 rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">
-            {t.reports.financialSummary}
-          </h3>
-          <div className="divide-y divide-slate-100 text-sm">
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">Egg Sales Revenue</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {formatINR(report.eggSalesRev)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">Live Bird Sales Revenue</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {formatINR(report.birdSalesRev)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">Other Farm Income</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {formatINR(report.otherIncome)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between font-semibold">
-              <span className="text-slate-900">Total Income</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {formatINR(report.totalIncome)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">Total Operating Expenses</span>
-              <span className="font-mono tabular-nums text-red-700">
-                −{formatINR(report.expenses)}
-              </span>
-            </div>
-            <div className="pt-3 flex justify-between text-base font-bold">
-              <span className="text-slate-900">{t.finance.netResult}</span>
-              <span
-                className={`font-mono tabular-nums ${
-                  report.operatingResult >= 0 ? 'text-emerald-700' : 'text-red-700'
-                }`}
-              >
-                {formatINR(report.operatingResult)}
-              </span>
-            </div>
-          </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-xs text-slate-500">Total Income</div>
+          <div className="text-xl font-bold font-mono text-emerald-700 mt-1">{formatINR(report.finance.income)}</div>
         </div>
-
-        {/* Egg Reconciliation Summary */}
-        <div className="bg-white border border-slate-200 rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">{t.reports.eggSummary}</h3>
-          <div className="divide-y divide-slate-100 text-sm">
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">{t.dashboard.opening}</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {formatNumberIN(report.openingEggs)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">{t.dashboard.collected}</span>
-              <span className="font-mono tabular-nums text-emerald-700">
-                +{formatNumberIN(report.collectedEggs)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">{t.dashboard.sold}</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                −{formatNumberIN(report.soldEggs)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">{t.dashboard.adjusted}</span>
-              <span className="font-mono tabular-nums text-amber-700">
-                −{formatNumberIN(report.adjustedEggs)}
-              </span>
-            </div>
-            <div className="pt-3 flex justify-between text-base font-bold">
-              <span className="text-slate-900">{t.dashboard.closingBalance}</span>
-              <span className="font-mono tabular-nums text-emerald-700">
-                {formatNumberIN(report.closingEggs)}
-              </span>
-            </div>
-          </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-xs text-slate-500">Total Expense</div>
+          <div className="text-xl font-bold font-mono text-red-700 mt-1">{formatINR(report.finance.expense)}</div>
         </div>
-
-        {/* Flock Movement Summary */}
-        <div className="bg-white border border-slate-200 rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">{t.reports.flockSummary}</h3>
-          <div className="divide-y divide-slate-100 text-sm">
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">Birds Placed / Added</span>
-              <span className="font-mono tabular-nums text-emerald-700">
-                +{formatNumberIN(report.birdsPlaced)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">Mortality Recorded</span>
-              <span className="font-mono tabular-nums text-red-700">
-                −{formatNumberIN(report.birdsMortality)}
-              </span>
-            </div>
-            <div className="py-2.5 flex justify-between">
-              <span className="text-slate-600">Live Birds Sold</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                −{formatNumberIN(report.birdsSold)}
-              </span>
-            </div>
-          </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-xs text-slate-500">Operating Result</div>
+          <div className="text-xl font-bold font-mono text-slate-900 mt-1">{formatINR(report.finance.operatingResult)}</div>
         </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-xs text-slate-500">Inventory Valuation</div>
+          <div className="text-xl font-bold font-mono text-slate-900 mt-1">{formatINR(report.inventory.totalValue)}</div>
+        </div>
+      </div>
 
-        {/* Category Inventory Valuation */}
-        <div className="bg-white border border-slate-200 rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">
-            {t.reports.inventorySummary}
-          </h3>
-          <div className="divide-y divide-slate-100 text-sm">
-            {invValuation.map((row) => (
-              <div key={row.cat} className="py-2.5 flex justify-between">
-                <span className="capitalize text-slate-700">
-                  {row.cat} ({row.count} items)
-                </span>
-                <span className="font-mono tabular-nums font-medium text-slate-900">
-                  {formatINR(row.value)}
-                </span>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-slate-900">Egg Reconciliation</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono">
+            {[
+              { label: 'Opening', val: report.eggs.opening },
+              { label: 'Collected', val: report.eggs.collected },
+              { label: 'Sold', val: report.eggs.sold },
+              { label: 'Adjusted', val: report.eggs.adjusted },
+              { label: 'Closing', val: report.eggs.closing },
+            ].map((item) => (
+              <div key={item.label} className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-center">
+                <div className="text-slate-500 font-sans text-[11px]">{item.label}</div>
+                <div className="font-bold text-slate-900 mt-0.5">{formatNumberIN(item.val)}</div>
               </div>
             ))}
-            <div className="pt-3 flex justify-between text-base font-bold">
-              <span className="text-slate-900">Combined Valuation</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {formatINR(invValuation.reduce((s, r) => s + r.value, 0))}
-              </span>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <h3 className="text-sm font-semibold text-slate-900">Sales Breakdown</h3>
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-600">Confirmed Invoices</span>
+              <span className="font-mono font-semibold">{formatNumberIN(report.sales.invoiceCount)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-600">Egg Sales</span>
+              <span className="font-mono font-semibold text-emerald-700">{formatINR(report.sales.eggSalesAmount)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-600">Bird Sales</span>
+              <span className="font-mono font-semibold text-emerald-700">{formatINR(report.sales.birdSalesAmount)}</span>
             </div>
           </div>
         </div>
       </div>
+
+      {isLive && liveReport && liveReport.finance.byCategory.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 text-sm font-semibold text-slate-900">
+            Financial Category Breakdown
+          </div>
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-left text-slate-600">
+                <th className="py-2.5 px-4">Category</th>
+                <th className="py-2.5 px-4">Type</th>
+                <th className="py-2.5 px-4 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {liveReport.finance.byCategory.map((c) => (
+                <tr key={`${c.kind}-${c.category}`}>
+                  <td className="py-2.5 px-4 font-medium text-slate-800">{c.category}</td>
+                  <td className="py-2.5 px-4 capitalize text-slate-500">{c.kind}</td>
+                  <td className={`py-2.5 px-4 text-right font-mono font-semibold ${c.kind === 'income' ? 'text-emerald-700' : 'text-red-700'}`}>
+                    {formatINR(c.total)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 };

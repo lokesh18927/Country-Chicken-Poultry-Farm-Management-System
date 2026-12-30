@@ -3,27 +3,37 @@
 ## Current State
 
 - **Backend foundation status:** Complete and verified
-- **Current implementation phase:** Foundation complete; ready for module-by-module backend implementation
+- **Current implementation phase:** **All 4 Modules (Foundation + Modules 1–4) COMPLETE, integrated & verified**
 - **Selected backend stack:** Node.js `>=22.5.0` (verified `v26.15.0`, ESM) + TypeScript (`^7.0.2`) + Express (`^4.21.2`) + `dotenv` (`^17.2.3`) + built-in `node:sqlite` (`DatabaseSync`) + `node:test`
+- **Selected frontend stack:** React `19.3.1` + TypeScript + Vite `8.4.4` + Tailwind CSS `4.3.5`
 
 ## Completed
 
-- Backend directory layout under `backend/` (`src/config`, `src/database`, `src/common`, `src/middleware`, `src/routes`, `src/modules`, `tests/foundation`)
-- Validated centralized runtime configuration (`backend/src/config/env.ts`) and `backend/.env.example`
-- SQLite database client with WAL mode, foreign keys, health check, and graceful close (`backend/src/database/client.ts`)
-- Idempotent SQL migration runner (`backend/src/database/migrator.ts`) and CLI (`backend/src/database/migrate.ts`) — `_migrations` table only, zero business tables
-- Structured JSON logger (`backend/src/common/logger.ts`)
-- Centralized `AppError` class, error factories, response envelope helpers, 404 handler, and global error middleware
-- Request ID, HTTP request lifecycle logging, security headers, and CORS middleware (`http://localhost:3000` default)
-- Importable Express app factory (`backend/src/app.ts`) separated from process startup & graceful shutdown (`backend/src/server.ts`)
-- Health/readiness endpoints: `GET /health` and `GET /api/v1/health`
-- Foundation test suite (`11/11` passing) covering config validation, SQLite client, migration runner, health endpoint, 404, malformed JSON, and CORS
-- Missing frontend login page created at `src/components/auth/LoginPage.tsx` with EN/Marathi support and hash/sidebar access (`#/login`), without faking backend auth
-- Root `tsconfig.json` excludes `backend` so frontend `tsc --noEmit` stays isolated; `.gitignore` ignores `backend/data/*.sqlite*`
+- Backend foundation (`backend/src/config`, `database`, `common`, `middleware`, `routes`, `tests/foundation`)
+- **Module 1 — Identity, Auth, Sessions, Tenant Onboarding, RBAC & Audit:**
+  - Migration `001_module1_identity_auth.sql` applied to `backend/data/deshiflock.sqlite`
+  - `backend/src/modules/auth/` (`/api/v1/auth/*`), `LoginPage.tsx`, `OnboardingModal.tsx`, `AuthContext.tsx`, `apiClient.ts`, `authApi.ts`
+- **Module 2 — Farm Profiles, Tenant/Member Management & Super Admin:**
+  - Migration `002_module2_farm_users_admin.sql` applied
+  - `backend/src/modules/organization/` (`/api/v1/farms`, `/tenants/me`, `/users`, `/audit`, `/admin/*`), `organizationApi.ts`, admin views
+- **Module 3 — Flock Batches & Bird Stock Ledger (`FR-BATCH-01`..`FR-BATCH-06`):**
+  - Migration `003_module3_batches_bird_ledger.sql` (`batches`, `bird_stock_transactions`, `batch_audit_events`) applied
+  - `backend/src/modules/batches/` mounted at `/api/v1/batches` reusing Module 1's `authMiddleware`
+  - Endpoints: `GET /batches`, `GET /batches/:id`, `POST /batches`, `POST /batches/:id/mortality`, `POST /batches/:id/additions`, `POST /batches/:id/transfer`, `POST /batches/:id/reconcile`, `PATCH /batches/:id/status`, `GET /batches/:id/ledger`, `GET /batches/:id/audit`
+  - Frontend: `src/services/batchesApi.ts` and live API-integrated `src/components/operations/BatchesView.tsx`
+  - Integration tests: `backend/tests/modules/batches.test.ts` (3/3 passing)
+- **Module 4 (Final Module) — Health, Inventory/Hydroponics, Eggs, Contacts, Sales, Finance, Notifications, Reports & Dashboard:**
+  - Migration `004_module4_operations_commerce_finance.sql` (`health_events`, `farm_reminders`, `inventory_items`, `inventory_transactions`, `hydroponic_batches`, `egg_collections`, `egg_adjustments`, `contacts`, `invoice_sequences`, `sales_invoices`, `financial_entries`, `notifications`) applied
+  - `backend/src/modules/operations/` mounted at `/api/v1` with RBAC, tenant isolation, atomic stock/finance transactions, idempotent invoicing, reversal-only finance edits, and notification sync (low stock, overdue reminders, expired medicine critical alerts)
+  - Custom customer name typing on Egg Sale & Bird Sale invoices (auto-creates or reuses customer case-insensitively inside the sale transaction)
+  - Comprehensive bilingual Dashboard (`GET /api/v1/dashboard`, `DashboardView.tsx`): Total Live Birds, Total Birds Placed/Sold, Total/Month/Today Mortality, Total/Today/Available Eggs, Daily/Monthly/All-Time Sales, Expenses & Net Operating Result, All Expenses Category Breakdown table, Recent Expense Entries table, Egg Reconciliation, Inventory Breakdown, Recent Sales, and Live Alerts/Reminders
+  - Frontend views wired to live APIs with Demo Mode fallback (`#/demo`): `InventoryView.tsx`, `HealthView.tsx`, `EggsView.tsx`, `ContactsView.tsx`, `SalesView.tsx`, `FinanceView.tsx`, `ReportsView.tsx`, `NotificationsAuditView.tsx`, `DashboardView.tsx`
+  - Landing UX: Professional split-screen bilingual `LoginPage.tsx` (`public/assets/login-hero.jpg`) shown first when unauthenticated (`src/App.tsx`)
+  - Tests & builds verified: `31/31` backend tests passing, `npm.cmd --prefix backend run build` exit 0, `npm.cmd run typecheck` exit 0, `npm.cmd run build` exit 0, live compiled-server end-to-end smoke test passing
 
 ## In Progress
 
-- None (foundation phase complete)
+- None (all 4 modules complete)
 
 ## Important Decisions
 
@@ -41,24 +51,29 @@
 
 ## Known Issues
 
-- None blocking the backend foundation.
-- `vite.config.ts` emits a minor Vite 8 warning about `__dirname` vs `import.meta.dirname` (pre-existing, untouched).
+- Password reset via external email/SMS (`FR-AUTH-05`) is pending selection/configuration of an email/SMS provider; authenticated password change (`POST /api/v1/auth/change-password`) is implemented.
+- PRD/Architecture PDFs in `public/assets/aistudio/` specify MongoDB as target production DB; backend currently runs on the established `node:sqlite` foundation (ADR-002).
+- Root frontend config files (`package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`) are now present and verified (`npm run typecheck` and `npm run build` both pass).
+- Removed the empty duplicate `002_module2_batches_bird_ledger.sql` draft and replaced it cleanly with `003_module3_batches_bird_ledger.sql`. Temporary extraction files (`docs/_*`) still exist on disk (left untouched).
 
 ## Next Actions
 
-- Begin individual business module implementation only when explicitly requested.
-- Recommended first module: **Authentication & Tenant Onboarding** (also connects `src/components/auth/LoginPage.tsx` to real backend endpoints).
+- Configure production environment secrets (`JWT_SECRET`, `CORS_ORIGIN`, `DATABASE_PATH`) and deploy frontend (`dist/`) + backend (`backend/dist/`).
+- Optional future enhancement: integrate an external email/SMS provider for `FR-AUTH-05` password reset delivery.
 
 ## Important Files
 
-- `backend/src/config/env.ts` — Centralized validated configuration
-- `backend/src/database/client.ts` — SQLite connection lifecycle and health check
-- `backend/src/database/migrator.ts` — Idempotent `.sql` migration runner
-- `backend/src/common/errors.ts` — `AppError` and HTTP error factories
-- `backend/src/common/logger.ts` — Configurable structured JSON logger
-- `backend/src/common/response.ts` — Standard JSON response envelope builders
-- `backend/src/routes/index.ts` — Central API router for mounting future modules
-- `backend/src/app.ts` — Express app factory (safe to import in tests)
-- `backend/src/server.ts` — Process startup and graceful shutdown
-- `backend/README.md` — Setup, configuration, database, testing, and module conventions
-- `src/components/auth/LoginPage.tsx` — Bilingual frontend login page (backend auth pending)
+- `backend/src/database/migrations/001_module1_identity_auth.sql` — Module 1 schema
+- `backend/src/database/migrations/002_module2_farm_users_admin.sql` — Module 2 schema
+- `backend/src/database/migrations/003_module3_batches_bird_ledger.sql` — Module 3 schema
+- `backend/src/database/migrations/004_module4_operations_commerce_finance.sql` — Module 4 schema
+- `backend/src/modules/auth/` — Auth, sessions, onboarding, RBAC, and audit module
+- `backend/src/modules/organization/` — Farm profiles, team/roles, org audit, and super admin
+- `backend/src/modules/batches/` — Flock batches & append-only bird stock ledger
+- `backend/src/modules/operations/` — Health, inventory/hydroponics, eggs, contacts, sales, finance, notifications, reports & dashboard
+- `backend/tests/modules/` — Integration tests for Modules 1–4 (`31/31` total passing)
+- `src/services/{apiClient,authApi,organizationApi,batchesApi,operationsApi}.ts` — Typed REST API clients
+- `src/context/AuthContext.tsx` — Frontend auth/session state provider
+- `src/components/auth/LoginPage.tsx` — Split-screen bilingual login page (default entry screen)
+- `src/components/dashboard/DashboardView.tsx` — Full KPI, mortality, egg, daily/monthly sales & expense dashboard
+- `src/components/operations/InventoryView.tsx` — Live API-connected inventory & hydroponic cycles view

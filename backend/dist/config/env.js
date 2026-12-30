@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,11 +76,44 @@ function parseDatabasePath(raw, nodeEnv) {
         return value;
     return path.isAbsolute(value) ? value : path.resolve(BACKEND_ROOT, value);
 }
+function parsePositiveInt(raw, defaultValue, name, min = 1) {
+    if (raw === undefined || raw.trim() === '')
+        return defaultValue;
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed < min) {
+        throw new Error(`Invalid ${name} value "${raw}". Expected an integer >= ${min}.`);
+    }
+    return parsed;
+}
+let cachedDevJwtSecret = null;
+function parseOptionalTrimmed(raw) {
+    const value = raw?.trim();
+    return value ? value : undefined;
+}
+function parseJwtSecret(raw, nodeEnv) {
+    const value = raw?.trim();
+    if (value && value.length >= 32) {
+        return value;
+    }
+    if (value && value.length < 32) {
+        throw new Error('Invalid JWT_SECRET value. Secret must be at least 32 characters long.');
+    }
+    if (nodeEnv === 'production') {
+        throw new Error('Missing required JWT_SECRET environment variable in production.');
+    }
+    if (!cachedDevJwtSecret) {
+        cachedDevJwtSecret = crypto.randomBytes(48).toString('hex');
+    }
+    return cachedDevJwtSecret;
+}
 export function loadConfig(env = process.env) {
     if (env === process.env) {
         loadDotEnvFile();
     }
     const nodeEnv = parseNodeEnv(env.NODE_ENV);
+    const jwtIssuer = (env.JWT_ISSUER ?? 'deshiflock-api').trim() || 'deshiflock-api';
+    const jwtAudience = (env.JWT_AUDIENCE ?? 'deshiflock-client').trim() || 'deshiflock-client';
+    const refreshCookieName = (env.REFRESH_COOKIE_NAME ?? 'df_refresh_token').trim() || 'df_refresh_token';
     return Object.freeze({
         nodeEnv,
         port: parsePort(env.PORT),
@@ -89,6 +123,22 @@ export function loadConfig(env = process.env) {
         corsOrigins: parseCorsOrigins(env.CORS_ORIGIN),
         databasePath: parseDatabasePath(env.DATABASE_PATH, nodeEnv),
         runMigrationsOnStart: parseBoolean(env.DATABASE_RUN_MIGRATIONS_ON_START, true, 'DATABASE_RUN_MIGRATIONS_ON_START'),
+        jwtSecret: parseJwtSecret(env.JWT_SECRET, nodeEnv),
+        jwtIssuer,
+        jwtAudience,
+        accessTokenTtlSeconds: parsePositiveInt(env.ACCESS_TOKEN_TTL_SECONDS, 900, 'ACCESS_TOKEN_TTL_SECONDS', 60),
+        refreshTokenTtlDays: parsePositiveInt(env.REFRESH_TOKEN_TTL_DAYS, 7, 'REFRESH_TOKEN_TTL_DAYS', 1),
+        refreshTokenRememberDays: parsePositiveInt(env.REFRESH_TOKEN_REMEMBER_DAYS, 30, 'REFRESH_TOKEN_REMEMBER_DAYS', 1),
+        refreshCookieName,
+        authRateLimitWindowMs: parsePositiveInt(env.AUTH_RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000, 'AUTH_RATE_LIMIT_WINDOW_MS', 1000),
+        authRateLimitMaxAttempts: parsePositiveInt(env.AUTH_RATE_LIMIT_MAX_ATTEMPTS, 10, 'AUTH_RATE_LIMIT_MAX_ATTEMPTS', 1),
+        superAdminEmail: parseOptionalTrimmed(env.SUPER_ADMIN_EMAIL),
+        superAdminPhone: parseOptionalTrimmed(env.SUPER_ADMIN_PHONE),
+        superAdminName: (env.SUPER_ADMIN_NAME ?? 'DeshiFlock Platform Admin').trim() ||
+            'DeshiFlock Platform Admin',
+        superAdminPassword: parseOptionalTrimmed(env.SUPER_ADMIN_PASSWORD),
+        platformTenantName: (env.PLATFORM_TENANT_NAME ?? 'DeshiFlock Platform').trim() ||
+            'DeshiFlock Platform',
     });
 }
 export { BACKEND_ROOT };

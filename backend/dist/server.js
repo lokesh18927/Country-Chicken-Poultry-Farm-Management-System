@@ -4,6 +4,8 @@ import { createLogger } from './common/logger.js';
 import { loadConfig } from './config/env.js';
 import { createDatabaseClient } from './database/client.js';
 import { runMigrations } from './database/migrator.js';
+import { AuthRepository } from './modules/auth/auth.repository.js';
+import { ensureSuperAdminBootstrap } from './modules/organization/organization.routes.js';
 function startServer() {
     const config = loadConfig();
     const logger = createLogger(config.logLevel);
@@ -16,6 +18,12 @@ function startServer() {
             skippedCount: migrationResult.skipped.length,
         });
     }
+    // Optional platform control-plane super-admin bootstrap (Module 2).
+    ensureSuperAdminBootstrap({
+        config,
+        authRepository: new AuthRepository(dbClient),
+        logger,
+    });
     const { app } = createApp({ config, logger, dbClient });
     const server = http.createServer(app);
     let isShuttingDown = false;

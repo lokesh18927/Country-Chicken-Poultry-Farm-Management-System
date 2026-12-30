@@ -12,15 +12,17 @@
 
 ## Pending Business Modules (implement one by one when requested)
 
-- [ ] Authentication, sessions, and authorization (RBAC) — connect `LoginPage.tsx`
-- [ ] Tenant onboarding & platform super-admin management
-- [ ] Farm profiles & multi-farm switching
-- [ ] User & role management
-- [ ] Flock batches & bird stock ledger (mortality, transfers, reconciliation)
-- [ ] Health events & reminders
-- [ ] Inventory (feed, vegetables, medicine) & hydroponic fodder batches
-- [ ] Egg collection, grading, adjustments, and reconciliation
-- [ ] Customers & suppliers (contacts)
-- [ ] Sales invoicing & payment tracking
-- [ ] Financial ledger (expenses, income, reversals) & reports
-- [ ] Notifications & audit log
+- [x] **Module 1:** Authentication, sessions, tenant onboarding, RBAC middleware & auth audit log (`POST /api/v1/auth/*`, `LoginPage.tsx`, `OnboardingModal.tsx`)
+  - [ ] External email/SMS password reset delivery (`FR-AUTH-05`, blocked on provider selection)
+- [x] **Module 2:** Tenant/platform super-admin management, farm profiles, and user/role management (`backend/src/modules/organization/`)
+- [x] **Module 3:** Flock batches & append-only bird stock ledger (placement, additions, mortality, atomic transfers, reconciliation, lifecycle, audit) (`backend/src/modules/batches/`, `batchesApi.ts`, `BatchesView.tsx`)
+- [x] **Module 4 (Final Module):**
+  - [x] Health events & reminders (`GET/POST /health-records`, `POST /reminders`, `PATCH /reminders/:id/complete|reschedule`)
+  - [x] Inventory (feed, vegetables, medicine) & hydroponic fodder batches with expired-medicine blocking & critical alert sync (`InventoryView.tsx`)
+  - [x] Egg collection, grading, adjustments, and reconciliation (`EggsView.tsx`)
+  - [x] Customers & suppliers directory (`ContactsView.tsx`)
+  - [x] Sales invoicing (dropdown OR inline new customer name) & payment/cancellation reversal (`SalesView.tsx`)
+  - [x] Financial ledger (expenses, income, reversals) & reports (`FinanceView.tsx`, `ReportsView.tsx`)
+  - [x] Notifications & audit log (`NotificationsAuditView.tsx`)
+  - [x] Comprehensive bilingual Dashboard with all expenses, category breakdown, total eggs, total birds, total sales, total mortality, daily & monthly sales/expenses (`DashboardView.tsx`)
+  - [x] Split-screen bilingual `LoginPage.tsx` set as initial landing route (`src/App.tsx`, `#/demo` for demo mode)

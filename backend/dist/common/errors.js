@@ -20,10 +20,45 @@ export function createNotFoundError(message, details = null) {
         details,
     });
 }
-export function createBadRequestError(message, details = null) {
+export function createBadRequestError(message, code = 'BAD_REQUEST', details = null) {
     return new AppError(message, {
         statusCode: 400,
-        code: 'BAD_REQUEST',
+        code,
+        details,
+    });
+}
+export function createValidationError(message, fieldErrors) {
+    return new AppError(message, {
+        statusCode: 400,
+        code: 'VALIDATION_ERROR',
+        details: fieldErrors,
+    });
+}
+export function createUnauthorizedError(message, code = 'UNAUTHORIZED', details = null) {
+    return new AppError(message, {
+        statusCode: 401,
+        code,
+        details,
+    });
+}
+export function createForbiddenError(message, code = 'FORBIDDEN', details = null) {
+    return new AppError(message, {
+        statusCode: 403,
+        code,
+        details,
+    });
+}
+export function createConflictError(message, code = 'CONFLICT', details = null) {
+    return new AppError(message, {
+        statusCode: 409,
+        code,
+        details,
+    });
+}
+export function createTooManyRequestsError(message, details = null) {
+    return new AppError(message, {
+        statusCode: 429,
+        code: 'TOO_MANY_REQUESTS',
         details,
     });
 }
