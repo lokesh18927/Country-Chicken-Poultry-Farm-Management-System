@@ -30,6 +30,9 @@ export function createApp(deps: AppDependencies): CreatedApp {
 
   const app = express();
   app.disable('x-powered-by');
+  if (deps.config.nodeEnv === 'production') {
+    app.set('trust proxy', 1);
+  }
 
   app.use(requestContextMiddleware(logger));
   app.use(securityHeadersMiddleware);

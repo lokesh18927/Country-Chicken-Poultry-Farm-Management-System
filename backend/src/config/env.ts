@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 export type NodeEnv = 'development' | 'test' | 'production';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent';
+export type CookieSameSite = 'lax' | 'strict' | 'none';
 
 export interface AppConfig {
   nodeEnv: NodeEnv;
@@ -22,6 +23,7 @@ export interface AppConfig {
   refreshTokenTtlDays: number;
   refreshTokenRememberDays: number;
   refreshCookieName: string;
+  refreshCookieSameSite: CookieSameSite;
   authRateLimitWindowMs: number;
   authRateLimitMaxAttempts: number;
   superAdminEmail?: string;
@@ -33,6 +35,7 @@ export interface AppConfig {
 
 const VALID_NODE_ENVS: ReadonlySet<string> = new Set(['development', 'test', 'production']);
 const VALID_LOG_LEVELS: ReadonlySet<string> = new Set(['debug', 'info', 'warn', 'error', 'silent']);
+const VALID_SAME_SITE: ReadonlySet<string> = new Set(['lax', 'strict', 'none']);
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BACKEND_ROOT = path.resolve(CURRENT_DIR, '..', '..');
@@ -99,8 +102,19 @@ function parseCorsOrigins(raw: string | undefined): string[] {
   if (value === '') return [];
   return value
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter((origin) => origin.length > 0);
+}
+
+function parseCookieSameSite(raw: string | undefined): CookieSameSite {
+  if (raw === undefined || raw.trim() === '') return 'lax';
+  const value = raw.trim().toLowerCase();
+  if (!VALID_SAME_SITE.has(value)) {
+    throw new Error(
+      `Invalid REFRESH_COOKIE_SAME_SITE value "${raw}". Expected one of: lax, strict, none.`
+    );
+  }
+  return value as CookieSameSite;
 }
 
 function parseDatabasePath(raw: string | undefined, nodeEnv: NodeEnv): string {
@@ -161,6 +175,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const jwtAudience = (env.JWT_AUDIENCE ?? 'deshiflock-client').trim() || 'deshiflock-client';
   const refreshCookieName =
     (env.REFRESH_COOKIE_NAME ?? 'df_refresh_token').trim() || 'df_refresh_token';
+  const refreshCookieSameSite = parseCookieSameSite(env.REFRESH_COOKIE_SAME_SITE);
 
   return Object.freeze({
     nodeEnv,
@@ -197,6 +212,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       1
     ),
     refreshCookieName,
+    refreshCookieSameSite,
     authRateLimitWindowMs: parsePositiveInt(
       env.AUTH_RATE_LIMIT_WINDOW_MS,
       15 * 60 * 1000,

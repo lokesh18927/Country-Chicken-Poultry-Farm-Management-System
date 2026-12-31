@@ -8,10 +8,11 @@ backend/dist/
 
 # Environment variables & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 backend/.env
-backend/.env.local
+backend/.env.*
+!backend/.env.example
 
 # Local SQLite database files (keep local data out of Git)
 backend/data/*.sqlite

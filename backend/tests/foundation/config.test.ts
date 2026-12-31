@@ -12,6 +12,7 @@ describe('loadConfig', () => {
     assert.equal(config.apiPrefix, '/api/v1');
     assert.equal(config.logLevel, 'info');
     assert.deepEqual(config.corsOrigins, ['http://localhost:3000']);
+    assert.equal(config.refreshCookieSameSite, 'lax');
     assert.equal(config.databasePath, path.resolve(BACKEND_ROOT, './data/deshiflock.sqlite'));
     assert.equal(config.runMigrationsOnStart, true);
   });
@@ -26,12 +27,14 @@ describe('loadConfig', () => {
   it('normalizes trailing slashes in API_PREFIX and parses CORS origins', () => {
     const config = loadConfig({
       API_PREFIX: '/api/v2///',
-      CORS_ORIGIN: 'http://localhost:3000, https://farm.example.com ',
+      CORS_ORIGIN: 'http://localhost:3000/, https://farm.example.com/ ',
       DATABASE_RUN_MIGRATIONS_ON_START: 'false',
+      REFRESH_COOKIE_SAME_SITE: 'none',
       PORT: '5050',
     });
     assert.equal(config.apiPrefix, '/api/v2');
     assert.deepEqual(config.corsOrigins, ['http://localhost:3000', 'https://farm.example.com']);
+    assert.equal(config.refreshCookieSameSite, 'none');
     assert.equal(config.runMigrationsOnStart, false);
     assert.equal(config.port, 5050);
   });
@@ -45,6 +48,10 @@ describe('loadConfig', () => {
     assert.throws(
       () => loadConfig({ DATABASE_RUN_MIGRATIONS_ON_START: 'yes' }),
       /Invalid DATABASE_RUN_MIGRATIONS_ON_START/
+    );
+    assert.throws(
+      () => loadConfig({ REFRESH_COOKIE_SAME_SITE: 'cross' }),
+      /Invalid REFRESH_COOKIE_SAME_SITE/
     );
   });
 

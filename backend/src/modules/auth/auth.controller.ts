@@ -37,10 +37,11 @@ export class AuthController {
   ) {}
 
   private cookieOptions(maxAgeMs: number) {
+    const sameSite = this.config.refreshCookieSameSite;
     return {
       httpOnly: true,
-      sameSite: 'lax' as const,
-      secure: this.config.nodeEnv === 'production',
+      sameSite,
+      secure: this.config.nodeEnv === 'production' || sameSite === 'none',
       path: `${this.config.apiPrefix}/auth`,
       maxAge: maxAgeMs,
     };
@@ -51,10 +52,11 @@ export class AuthController {
   }
 
   private clearRefreshCookie(res: Response): void {
+    const sameSite = this.config.refreshCookieSameSite;
     res.clearCookie(this.config.refreshCookieName, {
       httpOnly: true,
-      sameSite: 'lax',
-      secure: this.config.nodeEnv === 'production',
+      sameSite,
+      secure: this.config.nodeEnv === 'production' || sameSite === 'none',
       path: `${this.config.apiPrefix}/auth`,
     });
   }
