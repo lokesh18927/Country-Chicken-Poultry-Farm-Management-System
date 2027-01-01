@@ -57,7 +57,17 @@ export function getApiBaseUrl(): string {
     typeof import.meta !== 'undefined' && import.meta.env
       ? (import.meta.env.VITE_API_BASE_URL as string | undefined)
       : undefined;
-  return (configured?.trim() || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+  let base = (configured?.trim() || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+  // Guard against bare hostnames (e.g. "app.onrender.com/api/v1") missing a protocol,
+  // which browsers resolve relative to the frontend origin and cause 405 on static hosts.
+  if (
+    base &&
+    !base.startsWith('/') &&
+    !/^https?:\/\//i.test(base)
+  ) {
+    base = `https://${base}`;
+  }
+  return base;
 }
 
 // Keep access tokens strictly in memory (never localStorage) per Architecture v1.0 Section 4.
@@ -162,6 +172,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         code: parsed.error.code,
         details: parsed.error.details,
         requestId: parsed.meta?.requestId,
+      });
+    }
+    if (response.status === 405) {
+      throw new ApiError({
+        message:
+          'Login request hit a static host (405 Method Not Allowed). Verify VITE_API_BASE_URL points to your Render backend URL ending in /api/v1.',
+        status: 405,
+        code: 'METHOD_NOT_ALLOWED',
       });
     }
     throw new ApiError({
